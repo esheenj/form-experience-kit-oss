@@ -312,6 +312,91 @@ class BrowserFormTests(unittest.TestCase):
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),320)
         self.assertIn("connect-src 'none'",self.page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content"))
 
+    def delay_file_reads(self):
+        self.page.evaluate("""() => {
+            window.realFileText = File.prototype.text;
+            window.pendingReads = [];
+            File.prototype.text = function() {
+                return new Promise((resolve, reject) => {
+                    window.pendingReads.push({resolve, reject, name:this.name});
+                });
+            };
+        }""")
+
+    def choose_delayed_file(self, name):
+        self.page.locator("#file-draft").set_input_files({
+            "name": name, "mimeType": "application/json", "buffer": b"{}"
+        })
+
+    def release_file_read(self, index, activity):
+        # Resolve a controlled File.text promise; no timing sleeps or real files.
+        self.page.evaluate("""async ({index, activity}) => {
+            const text = activity === null ? "{bad" : JSON.stringify({
+                format:"picnic-checklist-v1", step:0, complete:false,
+                values:{activity, supply:"", quantity:"1"}
+            });
+            window.pendingReads[index].resolve(text);
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }""", {"index": index, "activity": activity})
+
+    def test_delayed_file_import_preserves_newer_edits_and_can_retry(self):
+        self.delay_file_reads()
+        self.choose_delayed_file("older.json")
+        self.page.locator("#activity").fill("Newer fictional edit")
+        self.release_file_read(0, "Older fictional import")
+        expect(self.page.locator("#activity")).to_have_value("Newer fictional edit")
+        expect(self.page.locator("#progress")).to_have_text("Step 1 of 3")
+        expect(self.page.locator("#activity")).to_be_focused()
+        expect(self.page.locator("#errors")).to_contain_text("changed")
+        expect(self.page.locator("#file-draft")).to_have_value("")
+        self.choose_delayed_file("retry.json")
+        self.release_file_read(1, "Current fictional import")
+        expect(self.page.locator("#activity")).to_have_value("Current fictional import")
+        expect(self.page.locator("#errors")).to_be_empty()
+
+    def test_only_latest_file_selection_can_apply_in_either_completion_order(self):
+        for order in ((0, 1), (1, 0)):
+            with self.subTest(order=order):
+                self.page.goto(self.origin)
+                self.delay_file_reads()
+                self.choose_delayed_file("older.json")
+                self.choose_delayed_file("newer.json")
+                for index in order:
+                    self.release_file_read(index, ("Older fictional import",
+                                                   "Newer fictional import")[index])
+                    if index == 0 and order[0] == 0:
+                        expect(self.page.locator("#activity")).to_have_value("")
+                        self.assertEqual(self.page.locator("#file-draft").evaluate(
+                            "el=>el.files[0]?.name"), "newer.json")
+                expect(self.page.locator("#activity")).to_have_value("Newer fictional import")
+                self.assertIn("Newer fictional import", self.page.locator("#draft").input_value())
+                expect(self.page.locator("#file-draft")).to_have_value("")
+
+    def test_latest_invalid_import_cannot_be_replaced_by_older_success(self):
+        self.page.locator("#activity").fill("Preserved fictional edit")
+        self.delay_file_reads()
+        self.choose_delayed_file("older.json")
+        self.choose_delayed_file("invalid.json")
+        self.release_file_read(1, None)
+        expect(self.page.locator("#errors")).to_contain_text("invalid")
+        self.release_file_read(0, "Older fictional import")
+        expect(self.page.locator("#activity")).to_have_value("Preserved fictional edit")
+        expect(self.page.locator("#errors")).to_contain_text("invalid")
+        expect(self.page.locator("#draft")).to_have_value("")
+
+    def test_pasted_restore_supersedes_a_pending_file_import(self):
+        self.page.locator("#activity").fill("Pasted fictional draft")
+        self.page.locator("#save").click()
+        saved = self.page.locator("#draft").input_value()
+        self.delay_file_reads()
+        self.choose_delayed_file("older.json")
+        self.page.locator("#draft").fill(saved)
+        self.page.locator("#restore").click()
+        self.release_file_read(0, "Older fictional import")
+        expect(self.page.locator("#activity")).to_have_value("Pasted fictional draft")
+        expect(self.page.locator("#draft")).to_have_value(saved)
+        expect(self.page.locator("#errors")).to_be_empty()
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

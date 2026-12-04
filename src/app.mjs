@@ -4,6 +4,7 @@ import {
 } from "./checklist.mjs";
 
 let state = newChecklist();
+let importGeneration = 0;
 const form = document.querySelector("#picnic-form");
 const steps = [...document.querySelectorAll("[data-stage]")];
 const progress = document.querySelector("#progress");
@@ -74,7 +75,13 @@ save.addEventListener("click", () => {
   draft.value = serializeChecklist(state);
   draft.focus();
 });
+draft.addEventListener("input", () => {
+  importGeneration++;
+  fileDraft.value = "";
+});
 restore.addEventListener("click", () => {
+  importGeneration++;
+  fileDraft.value = "";
   try {
     const nextState = restoreChecklist(draft.value);
     state = nextState;
@@ -93,8 +100,18 @@ download.addEventListener("click", () => {
   link.remove();
 });
 fileDraft.addEventListener("change", async event => {
+  const ticket = ++importGeneration;
   const file = event.currentTarget.files?.[0];
   if (!file) return;
+  const startedState = state;
+  const superseded = () => {
+    if (ticket !== importGeneration) return true;
+    if (state !== startedState) {
+      summary.textContent = "The checklist changed while the file was being read. Your current draft is unchanged. Select the file again to restore it.";
+      return true;
+    }
+    return false;
+  };
   try {
     if (file.size > 2048) {
       summary.textContent = "The selected file exceeds the 2,048-byte limit. Choose a smaller fictional JSON draft. The current draft is unchanged.";
@@ -102,15 +119,17 @@ fileDraft.addEventListener("change", async event => {
       return;
     }
     const text = await file.text();
+    if (superseded()) return;
     const nextState = restoreChecklist(text);
     state = nextState;
     draft.value = text;
     draw({ focus: true });
   } catch {
+    if (superseded()) return;
     summary.textContent = "The selected JSON file is invalid or from an unsupported version. The current draft is unchanged.";
     summary.focus();
   } finally {
-    fileDraft.value = "";
+    if (ticket === importGeneration) fileDraft.value = "";
   }
 });
 draw();
