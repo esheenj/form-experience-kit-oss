@@ -6,6 +6,27 @@ const sample=()=>[
  {id:"create-account",title:"Create fictional account",seconds:110,required:true,skippable:false,accountGate:true},
  {id:"preferences",title:"Set fictional preferences",seconds:60,required:false,skippable:false,accountGate:false}
 ];
+test("missing steps cannot become a zero-time or incomplete review",()=>{
+ const fixtures=[Array(1),[,sample()[0]],[sample()[0],,sample()[1]],[sample()[0],,]];
+ const inherited=Array(1);
+ const prototype=Object.create(Array.prototype);
+ prototype[0]=sample()[0];
+ Object.setPrototypeOf(inherited,prototype);
+ fixtures.push(inherited);
+ for(const steps of fixtures)assert.throws(()=>inspectOnboarding(steps),
+  error=>error instanceof OnboardingFault&&error.code==="INVALID_STEP_SHAPE");
+});
+test("dense frozen journeys retain every step and boundary duration",()=>{
+ for(const count of [1,8]){
+  const steps=Object.freeze(Array.from({length:count},(_,i)=>Object.freeze({
+   ...sample()[0],id:`step-${i}`,seconds:i%2?600:0
+  })));
+  const report=inspectOnboarding(steps);
+  assert.deepEqual(report.steps.map(step=>step.id),steps.map(step=>step.id));
+  assert.equal(report.estimatedSeconds,count===1?0:2400);
+  assert(report.steps.every(Object.isFrozen));
+ }
+});
 test("returns explainable offline warnings, never fake observed conversion",()=>{
  const x=sample(),r=inspectOnboarding(x);
  assert.equal(r.estimatedSeconds,210);

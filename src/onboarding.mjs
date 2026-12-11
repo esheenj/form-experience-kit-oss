@@ -8,6 +8,9 @@ const ID=/^[a-z][a-z0-9-]{2,36}$/;
 const plain=x=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&[Object.prototype,null].includes(Object.getPrototypeOf(x));
 export function inspectOnboarding(steps){
  if(!Array.isArray(steps)||steps.length===0||steps.length>8)throw new OnboardingFault("INVALID_STEP_COUNT");
+ for(let index=0;index<steps.length;index++){
+  if(!Object.hasOwn(steps,index))throw new OnboardingFault("INVALID_STEP_SHAPE");
+ }
  const seen=new Set();
  const flags=[];
  let totalSeconds=0;
