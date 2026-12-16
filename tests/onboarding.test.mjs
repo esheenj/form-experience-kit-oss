@@ -63,3 +63,36 @@ test("markup-looking title remains literal data only",()=>{
  const x=sample();x[0].title='<img src=x onerror=alert(1)>';
  assert.equal(inspectOnboarding(x).steps[0].title,x[0].title);
 });
+test("only explicit skip paths remove estimated time from non-skippable steps",()=>{
+ const x=sample();
+ const before=inspectOnboarding(x);
+ assert.equal(before.nonSkippableSeconds,210);
+ assert.equal(before.skippableSeconds,0);
+ x[2].skippable=true;
+ const after=inspectOnboarding(x);
+ assert.equal(after.nonSkippableSeconds,150);
+ assert.equal(after.skippableSeconds,60);
+ assert.equal(after.estimatedSeconds,210);
+ assert(!after.flags.some(f=>f.code==="OPTIONAL_NOT_SKIPPABLE"));
+ assert.equal(before.steps[2].skippable,false);
+ // A required step cannot be relabeled as a saving through conflicting policy.
+ x[0].skippable=true;
+ assert.throws(()=>inspectOnboarding(x),error=>error.code==="CONFLICTING_POLICY");
+});
+test("timing partitions preserve zero and maximum bounds without mutating input",()=>{
+ for(const seconds of [0,600]){
+  for(const skippable of [false,true]){
+   const steps=Object.freeze(Array.from({length:8},(_,i)=>Object.freeze({
+    ...sample()[0],id:`step-${i}`,seconds,required:false,skippable
+   })));
+   const r=inspectOnboarding(steps);
+   assert.equal(r.estimatedSeconds,8*seconds);
+   assert.equal(r.skippableSeconds,skippable?8*seconds:0);
+   assert.equal(r.nonSkippableSeconds,skippable?0:8*seconds);
+   assert.equal(r.nonSkippableSeconds+r.skippableSeconds,r.estimatedSeconds);
+   assert.deepEqual(r.steps,steps);
+   assert.equal(r.actualUsabilityEvidence,false);
+  }
+ }
+});
+

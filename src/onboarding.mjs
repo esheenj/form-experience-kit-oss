@@ -14,6 +14,7 @@ export function inspectOnboarding(steps){
  const seen=new Set();
  const flags=[];
  let totalSeconds=0;
+ let skippableSeconds=0;
  const normalized=steps.map((step,index)=>{
   if(!plain(step)||Object.keys(step).length!==K.length||!K.every(k=>Object.hasOwn(step,k)))throw new OnboardingFault("INVALID_STEP_SHAPE");
   if(typeof step.id!=="string"||!ID.test(step.id)||seen.has(step.id))throw new OnboardingFault("INVALID_OR_DUPLICATE_ID");
@@ -25,6 +26,7 @@ export function inspectOnboarding(steps){
   }
   if(step.required&&step.skippable)throw new OnboardingFault("CONFLICTING_POLICY");
   totalSeconds+=step.seconds;
+  if(step.skippable)skippableSeconds+=step.seconds;
   if(step.seconds>90)flags.push(Object.freeze({stepId:step.id,code:"LONG_STEP",why:"Estimated over 90 seconds"}));
   if(!step.required&&!step.skippable)flags.push(Object.freeze({stepId:step.id,code:"OPTIONAL_NOT_SKIPPABLE",why:"Optional step has no skip path"}));
   if(step.accountGate&&index<2)flags.push(Object.freeze({stepId:step.id,code:"EARLY_ACCOUNT_GATE",why:"Account gate before users explore value"}));
@@ -35,8 +37,10 @@ export function inspectOnboarding(steps){
  return Object.freeze({
   schema:"fictional-onboarding-review-v1",steps:Object.freeze(normalized),
   estimatedSeconds:totalSeconds,flagCount:flags.length,flags:Object.freeze(flags),
+  nonSkippableSeconds:totalSeconds-skippableSeconds,skippableSeconds,
   nextTest:flags.length?"Run a real, consented usability task before deciding what to remove.":"Observe completion and comprehension with real participants before declaring success.",
   measuredConversion:false,actualUsabilityEvidence:false,
   disclaimer:"Heuristics on fictional estimates only. No users observed or conversion measured."
  });
 }
+
