@@ -1,4 +1,4 @@
-import {inspectOnboarding} from "./onboarding.mjs";
+import {inspectOnboarding} from "./onboarding.mjs?v=skip-timing-1";
 const $=id=>document.getElementById(id);
 const demo=[
  {id:"value-preview",title:"Preview the invented benefit",seconds:40,required:true,skippable:false,accountGate:false},
