@@ -5,6 +5,7 @@ browser or submits user data. Playwright is a test-only MIT dependency.
 """
 import functools
 import http.server
+import json
 import os
 from pathlib import Path
 import shutil
@@ -289,6 +290,45 @@ class BrowserFormTests(unittest.TestCase):
         self.assertIn("connect-src 'none'",self.page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content"))
 
 
+    def test_onboarding_skip_path_timing_and_stale_result_recovery(self):
+        self.page.goto(self.origin+"/onboarding.html")
+        expect(self.page.locator("#timing")).to_have_text(
+            "210 non-skippable seconds + 0 skippable seconds = 210 total estimated seconds.")
+        expect(self.page.locator("#steps li")).to_have_count(3)
+        expect(self.page.locator("#steps li").nth(2)).to_have_text(
+            "Pick invented preferences (preferences): 60 seconds — optional, no skip path")
+        steps = json.loads(self.page.locator("#input").input_value())
+        title = '<img src=x onerror="window.injected=true">'
+        steps[0]["title"] = title
+        steps[2]["skippable"] = True
+        self.page.locator("#input").fill(json.dumps(steps))
+        expect(self.page.locator("#output")).to_be_hidden()
+        expect(self.page.locator("#status")).to_contain_text("Inputs changed")
+        expect(self.page.locator("#input")).to_be_focused()
+        self.page.keyboard.press("Tab")
+        expect(self.page.locator("#review")).to_be_focused()
+        self.page.keyboard.press("Enter")
+        expect(self.page.locator("#timing")).to_have_text(
+            "150 non-skippable seconds + 60 skippable seconds = 210 total estimated seconds.")
+        expect(self.page.locator("#steps li").nth(0)).to_contain_text(title)
+        expect(self.page.locator("#steps li").nth(2)).to_contain_text("optional, skippable")
+        self.assertEqual(self.page.locator("#steps img").count(), 0)
+        self.assertIsNone(self.page.evaluate("window.injected"))
+        self.page.set_viewport_size({"width":320,"height":720})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),320)
+        # A required+skippable conflict is rejected and cannot display old savings.
+        steps[0]["skippable"] = True
+        self.page.locator("#input").fill(json.dumps(steps))
+        self.page.locator("#review").click()
+        expect(self.page.locator("#status")).to_contain_text("Rejected:")
+        expect(self.page.locator("#output")).to_be_hidden()
+        self.page.locator("#reset").click()
+        expect(self.page.locator("#input")).to_be_focused()
+        expect(self.page.locator("#output")).to_be_visible()
+        expect(self.page.locator("#timing")).to_have_text(
+            "210 non-skippable seconds + 0 skippable seconds = 210 total estimated seconds.")
+        expect(self.page.locator("#steps li").nth(0)).not_to_contain_text(title)
+
     def test_consent_simulator_defaults_withdraws_and_has_no_network(self):
         self.page.goto(self.origin+"/consent.html")
         expect(self.page.locator("#necessary")).to_be_checked()
@@ -399,4 +439,5 @@ class BrowserFormTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
 
